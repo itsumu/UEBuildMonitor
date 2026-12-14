@@ -1,17 +1,51 @@
-﻿# UE Build Monitor
+# UE Build Monitor
 
-Windows 10 / 11，使用系统自带的 .NET Framework 4.8。只需复制 UEBuildMonitor.exe，双击一次即可常驻当前会话。无需配置引擎目录或更改编译命令。重复启动不会多开。
+**English** · [简体中文](README.zh-CN.md)
 
-- 右下角浮窗不会抢焦点。× 隐藏本次任务，双击托盘图标可恢复。双击卡片用记事本打开对应日志。
-- 右键托盘可以打开最近日志、切换登录启动或退出。登录启动仅写入当前用户的 Run 项，默认关闭。移动或删除程序前请先取消勾选。
-- 成功后停留 4 秒，其他结果停留 12 秒。百分比按已完成动作数计算，预计时间按平均速度估算，链接耗时会影响精度。
+A Windows tray app that automatically shows Unreal Engine build progress. Each active build gets a small card in the bottom-right corner of your screen, so you can follow the current action and estimated time remaining without switching away from your editor.
 
-## 监控范围
+## Quick start
 
-监测当前 Windows 会话中可读取命令行的 UnrealBuildTool.exe 和 dotnet 托管的 UnrealBuildTool.dll。支持通过 IDE、Build.bat、UAT 和 Live Coding 启动的这两种进程。过滤生成工程文件、查询和清理等非构建模式。独立的着色器编译、Cook、打包进度和其他机器上的进程不在范围内。
+On 64-bit Windows 10 or 11 with .NET Framework 4.8, open PowerShell in the repository root and run
 
-优先读 -Log 指定的绝对路径，其次尝试源码引擎 Engine\Programs\UnrealBuildTool\Log.txt 和安装版 %LOCALAPPDATA%\UnrealBuildTool\Log.txt。相对日志路径按 Engine\Source 推断。无法读取进度时显示已用时间，退出时依据日志结果或进程退出码判断。并行构建建议使用独立日志。多个进程共用同一文件、权限不同、短于空闲轮询间隔（约 0.85 秒）的任务可能无法准确跟踪。
+~~~powershell
+.\build.ps1
+.\UEBuildMonitor.exe
+~~~
 
-## 源码
+Once built, you only need to copy `UEBuildMonitor.exe` to another compatible PC. Double-click it once, then build as usual. No engine path or build command changes are required. Launching it again keeps the existing instance running.
 
-退出托盘程序后运行 .\build.ps1 重新编译。运行 .\test.ps1 执行解析与双进程测试，可追加历史成功构建日志的路径用于回放。测试进程只向临时目录写入模拟日志。
+## Controls
+
+The interface is in Simplified Chinese. Progress cards appear without taking focus.
+
+| Action | Result |
+| --- | --- |
+| Click **×** | Hide that build’s card. The build continues. |
+| Double-click the tray icon | Restore hidden cards. |
+| Double-click a card | Open its log in Notepad, if available. |
+| Right-click the tray icon | Show progress, open the latest log, toggle launch at sign-in, or quit. |
+
+**登录时启动** (Launch at sign-in) is off by default. It uses the current user’s Run registry key. Turn it off before moving or deleting the executable.
+
+Cards disappear after 4 seconds on success or 12 seconds otherwise. The percentage counts completed actions. The time estimate uses average throughput, so a long link step can skew it.
+
+## What it tracks
+
+The monitor detects **UnrealBuildTool.exe** and **UnrealBuildTool.dll** hosted by **dotnet** in the current Windows session, including builds started by an IDE, Build.bat, UAT, or Live Coding. It skips project generation, queries, and clean operations. Standalone shader compilation, cooking, packaging progress, and processes on remote machines are outside its scope.
+
+The monitor checks these log locations in order when available.
+
+1. The path passed with `-Log`. Relative paths are resolved against `Engine\Source` when the engine root is known.
+2. Source builds — `Engine\Programs\UnrealBuildTool\Log.txt`
+3. Installed builds — `%LOCALAPPDATA%\UnrealBuildTool\Log.txt`
+
+If progress is unavailable, the card shows elapsed time. When the process exits, the monitor checks the log result or exit code. Use separate logs for concurrent builds. Shared logs, restricted process access, or builds shorter than the idle polling interval (about 0.85 seconds) can lead to missed or inaccurate updates.
+
+## Development
+
+Quit the tray app before rebuilding with `.\build.ps1`. Run `.\test.ps1` to test log parsing and two simultaneous builds. The tests write simulated logs to a temporary directory. To replay successful builds, pass their log paths as arguments.
+
+~~~powershell
+.\test.ps1 "C:\Logs\Editor.txt" "C:\Logs\Game.txt"
+~~~
