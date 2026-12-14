@@ -67,7 +67,7 @@ internal sealed class Card : Form
     {
         pulse.Enabled=Visible && Job.Total==0 && Job.End==default(DateTime);
         var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
-        bool ended=Job.End!=default(DateTime), ok=Job.Status=="成功";
+        bool ended=Job.End!=default(DateTime), ok=Job.Status==Result.Success;
         Color accent=!ended || ok ? Mint : Color.FromArgb(255,151,125);
         double fraction=Job.Total>0 ? (double)Job.Done/Job.Total : ok ? 1 : 0;
         using(var dot=new SolidBrush(accent)) g.FillEllipse(dot,S(15),S(16),S(7),S(7));
@@ -87,9 +87,9 @@ internal sealed class Card : Form
             else g.FillRectangle(fill,S(15+(int)(211*(1+Math.Sin(Environment.TickCount/420.0))/2)),S(36),S(67),S(5));
             g.ResetClip();
         }
-        LabelText(g,ended&&!ok && Job.Log!=null?"双击查看构建日志":Job.Detail,small,Color.FromArgb(220,228,237),15,45,278,false);
+        LabelText(g,Ui.Detail(Job),small,Color.FromArgb(220,228,237),15,45,278,false);
         LabelText(g,Job.Total>0 ? String.Format("{0:N0} / {1:N0}",Job.Done,Job.Total) : "UnrealBuildTool",small,Dim,15,66,133,false);
-        LabelText(g,Job.TimeInfo,small,ended?accent:Dim,147,66,146,true);
+        LabelText(g,Ui.TimeInfo(Job),small,ended?accent:Dim,147,66,146,true);
     }
     protected override void Dispose(bool disposing)
     {
@@ -105,19 +105,27 @@ internal sealed class MonitorApp : ApplicationContext
     readonly Detector detector=new Detector();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run", Name="UEBuildMonitor";
-    readonly ToolStripMenuItem status=new ToolStripMenuItem("等待 UE 编译"), auto=new ToolStripMenuItem("登录时启动"), open=new ToolStripMenuItem("打开最近的日志");
+    readonly ToolStripMenuItem status=new ToolStripMenuItem(), auto=new ToolStripMenuItem(), open=new ToolStripMenuItem();
+    readonly ToolStripMenuItem show=new ToolStripMenuItem(), quit=new ToolStripMenuItem(), language=new ToolStripMenuItem();
+    readonly ToolStripMenuItem system=new ToolStripMenuItem(), english=new ToolStripMenuItem("English"), chinese=new ToolStripMenuItem("简体中文");
     string lastLog;
     int busy;
 
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     MonitorApp()
     {
+        Ui.Load();
         var menu=new ContextMenuStrip();
         status.Enabled=false;
-        menu.Items.Add(status); menu.Items.Add("显示进度",null,(s,e)=>Reveal());
+        menu.Items.Add(status); menu.Items.Add(show); show.Click+=(s,e)=>Reveal();
         menu.Items.Add(open); open.Click+=(s,e)=>Card.Open(lastLog);
         menu.Items.Add(new ToolStripSeparator()); menu.Items.Add(auto);
-        menu.Items.Add("退出监控",null,(s,e)=>ExitThread());
+        menu.Items.Add(language);
+        language.DropDownItems.AddRange(new ToolStripItem[]{system,english,chinese});
+        system.Click+=(s,e)=>ChangeLanguage("auto");
+        english.Click+=(s,e)=>ChangeLanguage("en");
+        chinese.Click+=(s,e)=>ChangeLanguage("zh-CN");
+        menu.Items.Add(quit); quit.Click+=(s,e)=>ExitThread();
         menu.Opening+=(s,e)=>{
             open.Enabled=File.Exists(lastLog);
             auto.Checked=(string)Registry.GetValue(@"HKEY_CURRENT_USER\"+RunKey,Name,null)=="\""+Application.ExecutablePath+"\"";
@@ -129,14 +137,43 @@ internal sealed class MonitorApp : ApplicationContext
             } catch(Exception err) { tray.ShowBalloonTip(3000,Name,err.Message,ToolTipIcon.Warning); }
         };
         tray.ContextMenuStrip=menu; tray.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); tray.Visible=true;
-        tray.Text="UE Build Monitor · 等待编译"; tray.DoubleClick+=(s,e)=>Reveal();
+        RefreshLabels(); tray.DoubleClick+=(s,e)=>Reveal();
         timer.Interval=850; timer.Tick+=(s,e)=>Scan(); timer.Start();
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         Scan();
     }
+    void ChangeLanguage(string preference)
+    {
+        Ui.Select(preference,System.Globalization.CultureInfo.CurrentUICulture);
+        RefreshLabels();
+        foreach(var card in cards) card.Invalidate();
+        try { Ui.Save(); }
+        catch(Exception err)
+        {
+            tray.ShowBalloonTip(3000,Name,Ui.T("Could not save language preference. ","无法保存语言偏好。")+err.Message,ToolTipIcon.Warning);
+        }
+    }
+    void RefreshLabels()
+    {
+        show.Text=Ui.T("Show progress","显示进度");
+        open.Text=Ui.T("Open latest log","打开最近的日志");
+        auto.Text=Ui.T("Launch at sign-in","登录时启动");
+        quit.Text=Ui.T("Quit","退出监控");
+        language.Text=Ui.T("Language","语言");
+        system.Text=Ui.T("Follow system","跟随系统");
+        system.Checked=Ui.Preference=="auto";
+        english.Checked=Ui.Preference=="en";
+        chinese.Checked=Ui.Preference=="zh-CN";
+        RefreshStatus();
+    }
+    void RefreshStatus()
+    {
+        status.Text=Ui.Activity(cards.Count(c=>c.Job.End==default(DateTime)));
+        tray.Text="UE Build Monitor · "+status.Text;
+    }
     void Reveal()
     {
-        if(cards.Count==0) tray.ShowBalloonTip(2000,Name,"正在监听本机 UE 编译，检测到任务后会自动显示。",ToolTipIcon.Info);
+        if(cards.Count==0) tray.ShowBalloonTip(2000,Name,Ui.T("Progress will appear automatically when a local UE build starts.","正在监听本机 UE 编译，检测到任务后会自动显示。"),ToolTipIcon.Info);
         foreach(var c in cards) c.Muted=false;
         Arrange();
     }
@@ -168,7 +205,7 @@ internal sealed class MonitorApp : ApplicationContext
         foreach(var c in cards.ToArray())
         {
             var b=c.Job;
-            if(b.End!=default(DateTime) && (DateTime.Now-b.End).TotalSeconds>(b.Status=="成功"?4:12))
+            if(b.End!=default(DateTime) && (DateTime.Now-b.End).TotalSeconds>(b.Status==Result.Success?4:12))
             { cards.Remove(c); c.Dispose(); continue; }
             if(c.Muted) continue;
             y-=c.Height;
@@ -176,9 +213,7 @@ internal sealed class MonitorApp : ApplicationContext
             if(!c.Visible) c.Show();
             c.Invalidate();
         }
-        int count=cards.Count(c=>c.Job.End==default(DateTime));
-        status.Text=count==0?"等待 UE 编译":count+" 个构建进行中";
-        tray.Text="UE Build Monitor · "+status.Text;
+        RefreshStatus();
     }
     protected override void ExitThreadCore()
     {

@@ -1,6 +1,6 @@
 # UE Build Monitor
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [Simplified Chinese](README.zh-CN.md)
 
 A Windows tray app that automatically shows Unreal Engine build progress. Each active build gets a small card in the bottom-right corner of your screen, so you can follow the current action and estimated time remaining without switching away from your editor.
 
@@ -17,7 +17,7 @@ Once built, you only need to copy `UEBuildMonitor.exe` to another compatible PC.
 
 ## Controls
 
-The interface is in Simplified Chinese. Progress cards appear without taking focus.
+Progress cards appear without taking focus. By default, the app uses Simplified Chinese when the Windows display language is Chinese and English otherwise. Right-click the tray icon and choose **Language** to switch between **Follow system**, **English**, and **Simplified Chinese**. The change applies immediately to active cards and is saved for your Windows account.
 
 | Action | Result |
 | --- | --- |
@@ -26,7 +26,7 @@ The interface is in Simplified Chinese. Progress cards appear without taking foc
 | Double-click a card | Open its log in Notepad, if available. |
 | Right-click the tray icon | Show progress, open the latest log, toggle launch at sign-in, or quit. |
 
-**登录时启动** (Launch at sign-in) is off by default. It uses the current user’s Run registry key. Turn it off before moving or deleting the executable.
+**Launch at sign-in** is off by default. It uses the current user’s Run registry key. Turn it off before moving or deleting the executable.
 
 Cards disappear after 4 seconds on success or 12 seconds otherwise. The percentage counts completed actions. The time estimate uses average throughput, so a long link step can skew it.
 

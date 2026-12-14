@@ -14,7 +14,9 @@ internal sealed class Build
 {
     internal int Id, Done, Total;
     internal DateTime Start, End;
-    internal string Target, Detail = "正在准备构建…", Log, Status;
+    internal string Target, Detail, Log;
+    internal Result? Status;
+    internal Phase Stage;
     internal string[] Paths;
     internal long Offset;
     internal Build Snapshot() { return (Build)MemberwiseClone(); }
@@ -78,15 +80,15 @@ internal sealed class Build
         if (m.Success)
         {
             var result = m.Groups[1].Value.ToLowerInvariant();
-            Status = result.StartsWith("succeeded") || result=="uptodate" ? "成功" : result.StartsWith("cancel") ? "已取消" : "失败";
+            Status = result.StartsWith("succeeded") || result=="uptodate" ? Result.Success : result.StartsWith("cancel") ? Result.Cancelled : Result.Failed;
             return;
         }
         if (Total != 0) return;
         m = CountLine.Match(line);
-        if (m.Success && Int32.TryParse(m.Groups[1].Value, out total)) { Total=total; Detail="正在分配编译任务…"; }
-        else if (line.StartsWith("Parsing headers") || line.StartsWith("Running Internal UnrealHeaderTool")) Detail="正在生成反射代码…";
-        else if (line.StartsWith("Creating makefile")) Detail="正在生成构建计划…";
-        else if (line.StartsWith("Target is up to date")) Detail="已是最新版本";
+        if (m.Success && Int32.TryParse(m.Groups[1].Value, out total)) { Total=total; if(total>0) Stage=Phase.Scheduling; }
+        else if (line.StartsWith("Parsing headers") || line.StartsWith("Running Internal UnrealHeaderTool")) Stage=Phase.Headers;
+        else if (line.StartsWith("Creating makefile")) Stage=Phase.Planning;
+        else if (line.StartsWith("Target is up to date")) Stage=Phase.UpToDate;
         else if (line.StartsWith("Building ") && line.EndsWith("...")) Target=line.Substring(9,line.Length-12);
     }
 
@@ -112,7 +114,7 @@ internal sealed class Build
                         if (stamp.Success && DateTime.TryParse(stamp.Groups[1].Value,out created) && created < Start.AddSeconds(-1)) continue;
                         Log=file;
                     }
-                    if (stream.Length < Offset) { Offset=0; pending=""; Done=Total=0; Status=null; }
+                    if (stream.Length < Offset) { Offset=0; pending=""; Done=Total=0; Status=null; Detail=null; Stage=Phase.Preparing; }
                     stream.Position=Offset;
                     using (var reader = new StreamReader(stream, Encoding.UTF8))
                     {
@@ -134,19 +136,8 @@ internal sealed class Build
     {
         Read(true);
         End=DateTime.Now;
-        if (Status==null) Status=code==0 ? "成功" : code.HasValue ? "未成功" : "已结束";
-        if (Status=="成功") Done=Total;
-    }
-    internal string TimeInfo
-    {
-        get {
-            double seconds=Math.Max(0,((End==default(DateTime)?DateTime.Now:End)-Start).TotalSeconds);
-            string time=String.Format("{0:00}:{1:00}",(int)seconds/60,(int)seconds%60);
-            if (Status!=null) return Status+"  ·  "+time;
-            if (Done<3 || seconds<5 || Done>=Total) return "已用 "+time;
-            double left=seconds*(Total-Done)/Done;
-            return left<60 ? "剩余 <1 分" : "剩余约 "+Math.Ceiling(left/60)+" 分";
-        }
+        if (Status==null) Status=code==0 ? Result.Success : code.HasValue ? Result.Unsuccessful : Result.Ended;
+        if (Status==Result.Success) Done=Total;
     }
 }
 

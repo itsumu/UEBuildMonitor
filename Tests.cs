@@ -7,6 +7,30 @@ class Tests
 {
     static void Check(bool ok, string name) { Console.WriteLine((ok?"PASS ":"FAIL ")+name); if(!ok) Environment.ExitCode=1; }
     static Build Parse(string args) { return Build.Identify(1,DateTime.Now,@"D:\UE 5\Engine\Binaries\ThirdParty\DotNet\8\dotnet.exe","dotnet \"..\\..\\Engine\\Binaries\\DotNET\\UnrealBuildTool\\UnrealBuildTool.dll\" "+args); }
+    static void TestLanguages()
+    {
+        var zh=System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+        var en=System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        var job=new Build { Start=DateTime.Now.AddSeconds(-10) };
+        Ui.Select("auto",zh);
+        Check(Ui.Chinese && Ui.Detail(job)=="正在准备构建…" && Ui.Activity(2)=="2 个构建进行中","Chinese system default");
+        job.Parse("Creating makefile for Test");
+        Ui.Select("en",zh);
+        Check(Ui.Detail(job)=="Creating build plan…" && Ui.Activity(1)=="1 active build" && Ui.Activity(2)=="2 active builds","English override and plurals");
+        job.Parse("[3/5] Compile [x64] Example.cpp");
+        Check(Ui.Detail(job)=="Compile Example.cpp" && Ui.TimeInfo(job)=="<1 min left","English action and ETA");
+        Ui.Select("zh-CN",en);
+        Check(Ui.Detail(job)=="编译 Example.cpp" && Ui.TimeInfo(job)=="剩余 <1 分","live language switch");
+        job.Parse("Result: Succeeded");
+        Check(job.Status==Result.Success && Ui.TimeInfo(job).StartsWith("成功"),"Chinese success");
+        Ui.Select("auto",en);
+        Check(!Ui.Chinese && Ui.TimeInfo(job).StartsWith("Succeeded") && job.Status==Result.Success,"language-independent result");
+        job.Parse("Result: Canceled");
+        Check(job.Status==Result.Cancelled && Ui.TimeInfo(job).StartsWith("Cancelled"),"cancelled build");
+        Ui.Select(null,System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
+        Check(!Ui.Chinese && Ui.Preference=="auto","fallback language");
+    }
+
     static void Main(string[] args)
     {
         if (args.Length>0 && args[0]=="--fixture")
@@ -28,7 +52,7 @@ class Tests
                     foreach(var job in detector.Poll())
                     {
                         Console.WriteLine("{0} {1} {2} {3} {4} {5}", job.Id,job.Target,job.Done,job.Total,job.Status,job.Log);
-                        if(job.End!=default(DateTime) && job.Target==args[1]) { Check(job.Status=="成功" && job.Log!=null,"detected real UBT"); return; }
+                        if(job.End!=default(DateTime) && job.Target==args[1]) { Check(job.Status==Result.Success && job.Log!=null,"detected real UBT"); return; }
                     }
                     Thread.Sleep(300);
                 }
@@ -36,6 +60,7 @@ class Tests
             }
             return;
         }
+        TestLanguages();
         var b=Parse("GameEditor Win64 Development -WaitMutex");
         Check(b.Target=="GameEditor" && b.Paths[0]==@"D:\UE 5\Engine\Programs\UnrealBuildTool\Log.txt","bundled dotnet");
         var a=Build.Identify(1,DateTime.Now,@"C:\Program Files\dotnet\dotnet.exe","\"C:\\Program Files\\dotnet\\dotnet.exe\" \"F:\\An Engine\\Engine\\Binaries\\DotNET\\UnrealBuildTool\\UnrealBuildTool.dll\" -Target=\"MyProjEditor Linux Development\" -Target=\"ShaderCompileWorker Win64 Development\"");
@@ -56,11 +81,11 @@ class Tests
             Check(b.Done==3 && b.Detail=="Link Test.dll","appended action");
             File.WriteAllText(temp,"[1/5] Copy A\nResult: Failed (Error)");
             b.Finish(1);
-            Check(b.Status=="失败" && b.Done==1 && b.Total==5,"rotation and failure");
+            Check(b.Status==Result.Failed && b.Done==1 && b.Total==5,"rotation and failure");
             File.WriteAllText(temp,"[5/5] Copy B\n");
             a.Paths=new[]{temp};
             a.Finish(null);
-            Check(a.Status=="已结束","no false success");
+            Check(a.Status==Result.Ended,"no false success");
         } finally {File.Delete(temp);}
         string folder=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString())).FullName;
         string fixture=Path.Combine(folder,"UnrealBuildTool.exe");
@@ -76,8 +101,8 @@ class Tests
                 var jobs=detector.Poll().Where(x=>ids.Contains(x.Id)).ToList();
                 concurrent|=jobs.Count==2 && jobs.All(x=>x.Done==1 && x.Detail.Contains(x.Target+".cpp"));
                 if(concurrent && !File.Exists(finish)) File.WriteAllText(finish,"");
-                success|=jobs.Any(x=>x.Target=="Alpha" && x.Status=="成功" && x.End!=default(DateTime));
-                failure|=jobs.Any(x=>x.Target=="Beta" && x.Status=="失败" && x.End!=default(DateTime));
+                success|=jobs.Any(x=>x.Target=="Alpha" && x.Status==Result.Success && x.End!=default(DateTime));
+                failure|=jobs.Any(x=>x.Target=="Beta" && x.Status==Result.Failed && x.End!=default(DateTime));
                 Thread.Sleep(100);
             }
             File.WriteAllText(finish,"");
@@ -91,7 +116,7 @@ class Tests
         {
             b=Parse("Game Win64 Development");
             foreach(var l in File.ReadLines(file)) b.Parse(l);
-            Check(b.Done>0 && b.Done==b.Total && b.Status=="成功",Path.GetFileName(file)+" "+b.Done+"/"+b.Total);
+            Check(b.Done>0 && b.Done==b.Total && b.Status==Result.Success,Path.GetFileName(file)+" "+b.Done+"/"+b.Total);
         }
     }
 }
