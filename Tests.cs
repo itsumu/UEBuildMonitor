@@ -1,0 +1,97 @@
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Diagnostics;
+class Tests
+{
+    static void Check(bool ok, string name) { Console.WriteLine((ok?"PASS ":"FAIL ")+name); if(!ok) Environment.ExitCode=1; }
+    static Build Parse(string args) { return Build.Identify(1,DateTime.Now,@"D:\UE 5\Engine\Binaries\ThirdParty\DotNet\8\dotnet.exe","dotnet \"..\\..\\Engine\\Binaries\\DotNET\\UnrealBuildTool\\UnrealBuildTool.dll\" "+args); }
+    static void Main(string[] args)
+    {
+        if (args.Length>0 && args[0]=="--fixture")
+        {
+            string log=args[4].Substring(5);
+            File.WriteAllText(log,"[1/3] Compile [x64] "+args[1]+".cpp\n");
+            // Keep both logs live until the detector has observed both jobs.
+            if (!SpinWait.SpinUntil(()=>File.Exists("finish"),30000)) { Environment.ExitCode=2; return; }
+            File.AppendAllText(log,args[1]=="Alpha" ? "[3/3] Link Alpha.dll\nResult: Succeeded\n" : "Result: Failed\n");
+            return;
+        }
+        if (args.Length>0 && args[0]=="--watch")
+        {
+            using(var detector=new Detector())
+            {
+                var until=DateTime.Now.AddSeconds(25);
+                while(DateTime.Now<until)
+                {
+                    foreach(var job in detector.Poll())
+                    {
+                        Console.WriteLine("{0} {1} {2} {3} {4} {5}", job.Id,job.Target,job.Done,job.Total,job.Status,job.Log);
+                        if(job.End!=default(DateTime) && job.Target==args[1]) { Check(job.Status=="成功" && job.Log!=null,"detected real UBT"); return; }
+                    }
+                    Thread.Sleep(300);
+                }
+                Check(false,"timeout");
+            }
+            return;
+        }
+        var b=Parse("GameEditor Win64 Development -WaitMutex");
+        Check(b.Target=="GameEditor" && b.Paths[0]==@"D:\UE 5\Engine\Programs\UnrealBuildTool\Log.txt","bundled dotnet");
+        var a=Build.Identify(1,DateTime.Now,@"C:\Program Files\dotnet\dotnet.exe","\"C:\\Program Files\\dotnet\\dotnet.exe\" \"F:\\An Engine\\Engine\\Binaries\\DotNET\\UnrealBuildTool\\UnrealBuildTool.dll\" -Target=\"MyProjEditor Linux Development\" -Target=\"ShaderCompileWorker Win64 Development\"");
+        Check(a.Target=="MyProjEditor" && a.Paths[0]==@"F:\An Engine\Engine\Programs\UnrealBuildTool\Log.txt","multiple targets, absolute dll");
+        Check(Build.Identify(1,DateTime.Now,null,@"D:\UE\Engine\Binaries\DotNET\UnrealBuildTool.exe UE4Editor Win64 Development").Target=="UE4Editor","native executable");
+        Check(Parse("-Mode=QueryTargets")==null && Parse("-ProjectFiles")==null && Parse("-Mode=GenerateProjectFiles")==null,"exclude non-build modes");
+        Check(Parse("Game Win64 Development -Log=\"D:\\Logs here\\abc.txt\"").Paths[0]==@"D:\Logs here\abc.txt","quoted log");
+        Check(Parse("Game Win64 Development \"-Log=D:\\Logs here\\abc.txt\"").Paths[0]==@"D:\Logs here\abc.txt","quoted argument");
+        Check(Parse("Game Win64 Development -Log=D:\\Logs\\abc.txt -Project=\"C:\\Test\\ABC.uproject\"").Paths[0]==@"D:\Logs\abc.txt","unquoted log");
+        string temp=Path.GetTempFileName();
+        try {
+            b.Paths=new[]{temp};
+            File.WriteAllText(temp,"Using Unreal Build Accelerator local executor to run 42 action(s)\n[2/42] Compile [x64] A.cpp\n[3/42] Li");
+            b.Read(false);
+            Check(b.Done==2 && b.Total==42 && b.Detail=="Compile A.cpp","partial line");
+            File.AppendAllText(temp,"nk Test.dll [NoUba]\n");
+            b.Read(false);
+            Check(b.Done==3 && b.Detail=="Link Test.dll","appended action");
+            File.WriteAllText(temp,"[1/5] Copy A\nResult: Failed (Error)");
+            b.Finish(1);
+            Check(b.Status=="失败" && b.Done==1 && b.Total==5,"rotation and failure");
+            File.WriteAllText(temp,"[5/5] Copy B\n");
+            a.Paths=new[]{temp};
+            a.Finish(null);
+            Check(a.Status=="已结束","no false success");
+        } finally {File.Delete(temp);}
+        string folder=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString())).FullName;
+        string fixture=Path.Combine(folder,"UnrealBuildTool.exe");
+        File.Copy(typeof(Tests).Assembly.Location,fixture);
+        using(var detector=new Detector())
+        {
+            var children=new[]{"Alpha","Beta"}.Select(x=>Process.Start(new ProcessStartInfo(fixture,"--fixture "+x+" Win64 Development -Log=\""+Path.Combine(folder,x+".txt")+"\""){WorkingDirectory=folder,CreateNoWindow=true,UseShellExecute=false})).ToArray();
+            var ids=children.Select(x=>x.Id).ToArray();
+            bool concurrent=false,success=false,failure=false;
+            string finish=Path.Combine(folder,"finish");
+            for(int i=0;i<150 && !(success && failure);i++)
+            {
+                var jobs=detector.Poll().Where(x=>ids.Contains(x.Id)).ToList();
+                concurrent|=jobs.Count==2 && jobs.All(x=>x.Done==1 && x.Detail.Contains(x.Target+".cpp"));
+                if(concurrent && !File.Exists(finish)) File.WriteAllText(finish,"");
+                success|=jobs.Any(x=>x.Target=="Alpha" && x.Status=="成功" && x.End!=default(DateTime));
+                failure|=jobs.Any(x=>x.Target=="Beta" && x.Status=="失败" && x.End!=default(DateTime));
+                Thread.Sleep(100);
+            }
+            File.WriteAllText(finish,"");
+            foreach(var child in children) { child.WaitForExit(); child.Dispose(); }
+            File.Delete(finish);
+            Check(concurrent,"concurrent process isolation");
+            Check(success && failure,"independent results");
+        }
+        File.Delete(fixture); File.Delete(Path.Combine(folder,"Alpha.txt")); File.Delete(Path.Combine(folder,"Beta.txt")); Directory.Delete(folder);
+        foreach(string file in args)
+        {
+            b=Parse("Game Win64 Development");
+            foreach(var l in File.ReadLines(file)) b.Parse(l);
+            Check(b.Done>0 && b.Done==b.Total && b.Status=="成功",Path.GetFileName(file)+" "+b.Done+"/"+b.Total);
+        }
+    }
+}
