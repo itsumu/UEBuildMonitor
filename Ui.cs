@@ -59,6 +59,8 @@ internal static class Ui
     {
         if(job.End!=default(DateTime) && job.Status!=Result.Success && job.Log!=null)
             return T("Double-click to open the build log","双击查看构建日志");
+        if(job.Dispatched>0 && !job.Status.HasValue)
+            return String.Format(T("Sent {0:N0}  ·  {1}","已派发 {0:N0}  ·  {1}"),job.Dispatched,job.Detail ?? "BK");
         if(job.Detail!=null)
         {
             if(!Chinese) return job.Detail;

@@ -88,7 +88,7 @@ internal sealed class Card : Form
             g.ResetClip();
         }
         LabelText(g,Ui.Detail(Job),small,Color.FromArgb(220,228,237),15,45,278,false);
-        LabelText(g,Job.Total>0 ? String.Format("{0:N0} / {1:N0}",Job.Done,Job.Total) : "UnrealBuildTool",small,Dim,15,66,133,false);
+        LabelText(g,Job.Total>0 ? String.Format(Job.Dispatched>0 ? Ui.T("Done {0:N0}/{1:N0}","完成 {0:N0}/{1:N0}") : "{0:N0} / {1:N0}",Job.Done,Job.Total) : "UnrealBuildTool",small,Dim,15,66,133,false);
         LabelText(g,Ui.TimeInfo(Job),small,ended?accent:Dim,147,66,146,true);
     }
     protected override void Dispose(bool disposing)

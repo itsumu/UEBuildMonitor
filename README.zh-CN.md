@@ -34,6 +34,8 @@
 
 工具检测当前 Windows 会话中的 **UnrealBuildTool.exe** 和由 **dotnet** 托管的 **UnrealBuildTool.dll**，包括通过 IDE、Build.bat、UAT 和 Live Coding 发起的构建。工具会过滤工程文件生成、查询和清理操作。独立的着色器编译、Cook、打包进度和其他机器上的进程不在监控范围内。
 
+使用蓝鲸（BK）构建时，工具会匹配当前构建的 bk-ubt-tool 子进程，读取 `%USERPROFILE%\.bk_dist\logs` 中对应的 INFO 日志。**已派发** 包括正在运行的任务，**完成** 和百分比只统计已结束的动作。蓝鲸分批写入日志，浮窗可能比控制台晚几秒更新。最终结果仍由 UnrealBuildTool 判定。
+
 工具按以下顺序查找可用日志。
 
 1. `-Log` 指定的路径。如果已识别引擎根目录，相对路径按 `Engine\Source` 解析。

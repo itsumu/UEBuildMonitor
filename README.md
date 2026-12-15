@@ -34,6 +34,8 @@ Cards disappear after 4 seconds on success or 12 seconds otherwise. The percenta
 
 The monitor detects **UnrealBuildTool.exe** and **UnrealBuildTool.dll** hosted by **dotnet** in the current Windows session, including builds started by an IDE, Build.bat, UAT, or Live Coding. It skips project generation, queries, and clean operations. Standalone shader compilation, cooking, packaging progress, and processes on remote machines are outside its scope.
 
+For BlueKing (BK) builds, the monitor matches the build to its bk-ubt-tool child process and reads the corresponding INFO log in `%USERPROFILE%\.bk_dist\logs`. **Sent** tracks dispatched actions, including those still running. **Done** and the percentage track completed actions. BK writes its log in batches, so updates can trail the console by a few seconds. UnrealBuildTool still determines the final result.
+
 The monitor checks these log locations in order when available.
 
 1. The path passed with `-Log`. Relative paths are resolved against `Engine\Source` when the engine root is known.

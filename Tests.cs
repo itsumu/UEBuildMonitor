@@ -7,6 +7,23 @@ class Tests
 {
     static void Check(bool ok, string name) { Console.WriteLine((ok?"PASS ":"FAIL ")+name); if(!ok) Environment.ExitCode=1; }
     static Build Parse(string args) { return Build.Identify(1,DateTime.Now,@"D:\UE 5\Engine\Binaries\ThirdParty\DotNet\8\dotnet.exe","dotnet \"..\\..\\Engine\\Binaries\\DotNET\\UnrealBuildTool\\UnrealBuildTool.dll\" "+args); }
+    static void TestDistributedProgress()
+    {
+        var job=Parse("ExampleEditor Win64 Development");
+        job.Parse("Using Parallel executor to run 500 action(s)");
+        job.Parse("1> [bk_ubt_tool] [120/500] cl.exe Module.Example.cpp.obj.rsp");
+        Check(job.Dispatched==120 && job.Done==0 && job.Detail=="Module.Example.cpp","dispatch is not completion");
+        job.ParseBk("I0123 ubttool.go:587] UBTTool: running : 40, finished : 80, total : 500");
+        job.ParseBk("UBTTool: sent cmd:[cl.exe @../Build/Module.Next.cpp.obj.rsp]");
+        Check(job.Done==80 && job.Dispatched==121 && job.Detail=="Module.Next.cpp","BK summary and next action");
+        job.ParseBk("UBTTool: running : 1, finished : 90, total : 400");
+        Check(job.Done==80 && job.Total==500,"ignore unrelated summary");
+        job.ParseBk("UBTTool: running : 30, finished : 470, total : 500");
+        Check(job.Dispatched==500 && job.Done==470 && !job.Status.HasValue,"last batch still running");
+        job.Parse("Result: Failed");
+        Check(job.Status==Result.Failed && job.Done==470,"UBT determines final result");
+    }
+
     static void TestLanguages()
     {
         var zh=System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
@@ -61,6 +78,7 @@ class Tests
             return;
         }
         TestLanguages();
+        TestDistributedProgress();
         var b=Parse("GameEditor Win64 Development -WaitMutex");
         Check(b.Target=="GameEditor" && b.Paths[0]==@"D:\UE 5\Engine\Programs\UnrealBuildTool\Log.txt","bundled dotnet");
         var a=Build.Identify(1,DateTime.Now,@"C:\Program Files\dotnet\dotnet.exe","\"C:\\Program Files\\dotnet\\dotnet.exe\" \"F:\\An Engine\\Engine\\Binaries\\DotNET\\UnrealBuildTool\\UnrealBuildTool.dll\" -Target=\"MyProjEditor Linux Development\" -Target=\"ShaderCompileWorker Win64 Development\"");
